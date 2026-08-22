@@ -10,434 +10,314 @@
 "   \::::/__/       /:/  /     \:\__\        \:\__\        \::/  /
 "    ~~~~           \/__/       \/__/         \/__/         \/__/
 "
-"------------------------------------------------------------------------------------------
-" Environment
-"------------------------------------------------------------------------------------------
-if has('win64') || has('win32')
+" 想定環境: Vim 8.2 以降 (Windows + PowerShell)
+" プラグイン管理は使わない。Vim 本体の機能だけで完結させる。
+
+"==========================================================================
+" 環境
+"==========================================================================
+" 以降の設定から参照する作業ディレクトリ。
+" Windows では標準の ~/vimfiles を使う。
+if has('win32') || has('win64')
+  " パス区切りを / に統一する。pwsh も netrw もこれで問題なく動く。
   set shellslash
-  let $VIMDIR = expand('D:\Home\Tool\vim74-kaoriya-win64\.vim')
-  let $NAREAI = expand('D:\Home\Tool\public_html-2\diary\template')
+  let $VIMDIR = expand('~/vimfiles')
 else
   let $VIMDIR = expand('~/.vim')
-  let $NAREAI = expand('~/nareaiba/diary/template')
 endif
 
-"------------------------------------------------------------------------------------------
-" 基本
-"------------------------------------------------------------------------------------------
-
-" 日本語入力対応
-" Vim内部文字コード
+"==========================================================================
+" 文字コードと日本語入力
+"==========================================================================
+" Vim 内部で使う文字コード。
 set encoding=utf-8
-" ファイル保存時の文字コード
-set fileencoding=utf-8
-" ファイル読込時の文字コード
-set fileencodings=utf-8,cp932,sjis,ucs-bom,iso-2022-jp-3,iso-2022-jp,eucjp-ms,euc-jisx0213,euc-jp
 
-" 改行コード自動認識
+" この vimrc 自身が UTF-8 であることを Vim に伝える。
+" 日本語コメントを含むファイルでは encoding の直後に必要。
+scriptencoding utf-8
+
+" 新規ファイルを保存するときの文字コード。
+" setglobal を使うのは、読み込んだ既存ファイルの判定結果を
+" 上書きしないようにするため。
+setglobal fileencoding=utf-8
+
+" 読み込み時に試す文字コードの順序。上から順に判定する。
+" ucs-bom を先頭に置いて BOM 付きファイルを取りこぼさない。
+" utf-8 は cp932 より前に置く。cp932 はほぼ任意のバイト列を
+" 受け付けてしまうため、後ろでないと誤判定する。
+set fileencodings=ucs-bom,utf-8,cp932,euc-jp,iso-2022-jp,latin1
+
+" 改行コードの自動判定。
 set fileformats=unix,dos,mac
 
-" 強制全保存終了を無効化
-nnoremap  ZZ  <Nop>
+" 「あいまい幅」の文字 (○ ★ ※ ─ など) をどの幅で描画するか。
+" ここは Vim 側の描画幅を宣言するだけで、端末の実際の描画とずれると
+" カーソル位置と再描画が崩れる。端末に合わせる必要がある。
+"
+" Windows Terminal はあいまい幅を半角で描画するため single が正しい。
+" 端末側が全角で描画する設定なら double にすること。
+" gVim は全角で描画するので gvimrc 側で double に上書きしている。
+"
+" 判定方法: ○ を含む行を開き、カーソルを行末まで送って
+" ずれなければ今の設定で合っている。
+set ambiwidth=single
 
-" スクロール時の余白確保
+" 挿入モードに入った直後は IME をオフにする。
+set iminsert=0
+" 検索入力の IME 状態は iminsert に従わせる。
+" これが無いと検索のたびに IME が勝手にオンになる。
+set imsearch=-1
+
+" 日本語を含む行の折り返しと整形を正しく行う。
+"   m: 多バイト文字の間で行を折り返してよい
+"   M: 行を連結するとき、多バイト文字の前後に空白を入れない
+set formatoptions+=mM
+
+" ヘルプは日本語版があればそちらを引く。
+set helplang=ja,en
+
+" 全角スペースを可視化する。
+" listchars では全角スペースを扱えないため match で色を付ける。
+" matchadd() は同じパターンでも呼ぶたびに登録が増えるため、
+" ウィンドウごとに一度だけ登録したことを w: に覚えておく。
+function! s:highlight_fullwidth_space() abort
+  if !exists('w:fullwidth_space_match')
+    let w:fullwidth_space_match = matchadd('FullWidthSpace', '　')
+  endif
+endfunction
+
+augroup HighlightFullWidthSpace
+  autocmd!
+  autocmd ColorScheme * highlight FullWidthSpace ctermbg=DarkGreen guibg=DarkGreen
+  autocmd VimEnter,WinEnter,BufWinEnter * call s:highlight_fullwidth_space()
+augroup END
+
+"==========================================================================
+" 表示
+"==========================================================================
+syntax enable
+
+" 行番号は絶対値と相対値の併用。
+" 旧設定の `set rnu!` はトグルだったため、vimrc を再読み込みするたびに
+" 相対行表示が反転してしまっていた。
+set number
+set relativenumber
+
+" カーソル周辺に常に確保する行数。
 set scrolloff=7
 
-" line number display
-set number
-" 相対行表示
-set rnu!
-
-" syntax highlighting
-syntax    on
-
-" Tab , 行末の半角スペースを明示的に表示
+" タブ・行末の空白・全角スペース以外の不可視文字を明示する。
 set list
-set listchars=tab:>-,trail:~
+set listchars=tab:>-,trail:~,extends:>,precedes:<,nbsp:%
 
-" Backspace の挙動を改善する。
-"   eol: 改行文字の削除を許可する
-"   indent: 自動インデントが行われた場合、インデント部分の削除を許可する
-"   start: インサートモードの開始位置よりも前の文字列の削除を許可する
-set backspace=eol,indent,start
-
-" 検索における大文字小文字の無視
-set ignorecase
-
-" ignorecase 且つ、検索における大文字小文字の区別の改善
-"   |------------------------------------------------
-"   | 小文字 | 大文字 | パターン例 | 大小文字の区別 |
-"   |------------------------------------------------
-"   |   ○    |   Ｘ   | foobar     | されない       |
-"   |------------------------------------------------
-"   |   Ｘ   |   ○    | FOOBAR     | される         |
-"   |------------------------------------------------
-"   |   ○    |   ○    | FooBar     | される         |
-"   |------------------------------------------------
-set smartcase
-
-" 検索パターンマッチ箇所の強調表示
-" そして検索結果のハイライトをさり気なく消す。
-" 最後にnohlsearch と付いてるのがポイント、これが無いとEscを一回叩いた後におかしくなる
-set hlsearch
-nnoremap <Esc><Esc>  :<C-u>nohlsearch<CR>
-
-" Disable Beep
-set novisualbell
-set noerrorbells
-set vb t_vb=
-
-" 現在のモードの表示
+" 現在のモードとコマンド入力状況を表示する。
 set showmode
-
-" コマンド入力状況の表示
 set showcmd
 
-" タブ入力を複数の空白入力に置き換える
-set expandtab
-
-" TAB width of 2
-set tabstop=2
-
-" Shift width of 2
-set shiftwidth=2
-
-" 行頭の余白内で Tab を打ち込むと、'shiftwidth' の数だけインデントする。
-set smarttab
-
-" View closing parenthesis the corresponding
+" 対応する括弧を一瞬強調する。
 set showmatch
 
-" Shift-jis support
-"set fileencodings=sjis,utf-8
+" ステータスラインを常に表示する。
+set laststatus=2
+set ruler
 
-" コマンドライン補完強化
+" 長い行を @ で省略せず、入る分だけ表示する。
+set display=lastline
+
+" コマンドライン補完を強化する。
 set wildmenu
 
-" backup , swap の出力先を設定
+" ビープ音と画面フラッシュの両方を止める。
+" visualbell を有効にした上で、その動作 (t_vb) を空にするのが定石。
+" ビープを鳴らす経路が visualbell 側へ寄せられ、そこが無音になる。
+set noerrorbells
+set visualbell
+set t_vb=
+
+"==========================================================================
+" 検索
+"==========================================================================
+" 大文字小文字を区別しない。
+set ignorecase
+
+" ただし検索語に大文字が混じっていたら区別する。
+"   foobar -> 区別しない
+"   FOOBAR -> 区別する
+"   FooBar -> 区別する
+set smartcase
+
+" 入力中から候補を絞り込む。
+set incsearch
+
+" マッチ箇所を強調する。
+set hlsearch
+
+" Esc 二連打で強調を消す。
+nnoremap <Esc><Esc> :<C-u>nohlsearch<CR>
+
+"==========================================================================
+" インデントと編集
+"==========================================================================
+" タブ入力を空白に置き換える。
+set expandtab
+
+" タブ幅・インデント幅ともに 2。
+set tabstop=2
+set shiftwidth=2
+set softtabstop=2
+
+" 行頭では shiftwidth 単位でインデントする。
+set smarttab
+
+" 改行時に直前の行のインデントを引き継ぐ。
+set autoindent
+set smartindent
+
+" Backspace で改行・自動インデント・挿入開始位置より前を削除できるようにする。
+set backspace=eol,indent,start
+
+" 旧設定にあった `set paste` は削除した。
+" 常時有効にすると挿入モードのマッピングと自動インデントが全て無効になり、
+" 下の inoremap やクリップボード連携が動かなくなるため。
+" 端末での貼り付け崩れは Vim 8.0 以降の括弧付き貼り付けが自動で処理する。
+
+" ビジュアルモードでインデントしても選択を解除しない。
+vnoremap < <gv
+vnoremap > >gv
+
+"==========================================================================
+" バックアップ・スワップ・アンドゥ
+"==========================================================================
+" 出力先を $VIMDIR 配下へまとめる。
+" ディレクトリが無いと Vim は編集中のファイルと同じ場所に書いてしまうため、
+" 起動時に作成しておく。
+let s:backupdir = expand('$VIMDIR/backup')
+let s:swapdir   = expand('$VIMDIR/swap')
+let s:undodir   = expand('$VIMDIR/undo')
+for s:dir in [s:backupdir, s:swapdir, s:undodir]
+  if !isdirectory(s:dir)
+    call mkdir(s:dir, 'p')
+  endif
+endfor
+
 set backup
-set backupdir=$VIMDIR/backup-files
-let &directory = &backupdir
+let &backupdir = s:backupdir
 
-" undo ファイルの出力先を一箇所にまとめる(Kaoriya版対応
-if has('win64') || has('win32')
-  set undodir=$VIMDIR\undo-files
-endif
+" 末尾の // はフルパスをスワップファイル名に含める指定。
+" 別ディレクトリの同名ファイルを同時に開いても衝突しない。
+let &directory = s:swapdir . '//'
 
-" vim-hier のハイライト削除
-"nmap  <silent><Esc><Esc>  :<C-u>nohlsearch<CR>:HierClear<CR>:redraw!<CR><Esc>
+" 終了後もアンドゥ履歴を残す。
+" 旧設定は undodir を Windows でだけ指定していたが undofile を有効に
+" していなかったため、永続アンドゥは全く機能していなかった。
+set undofile
+let &undodir = s:undodir
 
-" vi 互換モード
-" 不要。
-" 規定ではオン、vimrc か gvimrc が発見されたらオフ。
-" つまり、vimrc を書いた時点で nocompatibleになるのである。
-"set nocompatible
+"==========================================================================
+" シェル (PowerShell)
+"==========================================================================
+" :! や :terminal で使うシェルを pwsh にする。
+" pwsh が無ければ Windows PowerShell、それも無ければ既定のまま。
+if has('win32') || has('win64')
+  if executable('pwsh')
+    set shell=pwsh
+  elseif executable('powershell')
+    set shell=powershell
+  endif
 
-"------------------------------------------------------------------------------------------
-" 拡張
-"------------------------------------------------------------------------------------------
-" Space + . で、_vimrc を編集出来るようにする。
-nnoremap <Space>.   :<C-u>edit $MYVIMRC<CR>
+  if &shell =~# 'pwsh\|powershell'
+    " -NoLogo         起動バナーを出さない
+    " -NonInteractive 対話プロンプトで止まらない
+    " -Command        以降を実行する。必ず最後に置く
+    " プロファイルを読ませたくない場合は -NoProfile を足す。
+    set shellcmdflag=-NoLogo\ -NonInteractive\ -Command
 
-" Space + s . で、vimrc をリロード
-nnoremap <Space>s.  :<C-u>source $MYVIMRC<CR>
+    " :make や :grep の出力を UTF-8 で受け取る。
+    " Out-File の既定は UTF-16 で、そのままでは文字化けする。
+    set shellredir=2>&1\ \|\ Out-File\ -Encoding\ utf8\ %s
+    set shellpipe=2>&1\ \|\ Out-File\ -Encoding\ utf8\ %s
 
-" クリップボードを有効にする
-if has("clipboard")
-  vmap ,y "+y
-  nmap ,p "+gp
-  if has("gui_running") || has("xterm_clipboard")
-    silent! set clipboard^=unnamedplus
-    set clipboard^=unnamed
+    " PowerShell は Vim 側でのクォート付与を必要としない。
+    set shellquote=
+    set shellxquote=
   endif
 endif
 
-" v * 2 で行末まで選択
+"==========================================================================
+" キーマップ
+"==========================================================================
+" Space + . で vimrc を開く。
+nnoremap <Space>.  :<C-u>edit $MYVIMRC<CR>
+
+" Space + s . で vimrc を読み直す。
+nnoremap <Space>s. :<C-u>source $MYVIMRC<CR>
+
+" 保存せずに閉じる ZZ を無効化する。誤爆防止。
+nnoremap ZZ <Nop>
+
+" ビジュアルモードで v をもう一度押すと行末まで選択する。
 vnoremap v $h
 
-" インサートモードでのカーソル移動
+" 挿入モードのままカーソルを動かす。
 inoremap <C-j> <Down>
 inoremap <C-k> <Up>
 inoremap <C-h> <Left>
 inoremap <C-l> <Right>
 
-" ヤンクレジスタのペースト
+" ヤンクレジスタ (0番) から貼り付ける。
+" 削除で上書きされないので、消しては貼るを繰り返せる。
 noremap PP "0p
 
-" 256色対応
-"set t_Co=256
+" OS のクリップボードと連携する。
+if has('clipboard')
+  vnoremap ,y "+y
+  nnoremap ,p "+gp
 
-" Window 分割関連
-" insert mode 時でもCtrl + w,v を押すと縦分割され、 
-" Ctrl + w,h を押すと横分割される。
-" map <C-W><C-V>  :Vexplore!<CR>
-" map <C-W><C-H>  :Hexplore<CR>
-" map! <C-W><C-V>  <Esc>:Vexplore!<CR>
-" map! <C-W><C-H>  <Esc>:Hexplore<CR>
-" let g:netrw_sort_sequence="[\\/]$,*,\\.\\(mv\\|old\\|cp\\|bak\\|orig\\)[0-9]*[\\/]$,\\.\\(mv\\|old\\|cp\\|bak\\|orig\\)[0-9]*$,\\.o$,\\.info$,\\.swp$,\\.obj$ "
-
-"------------------------------------------------------------------------------------------
-" Indent
-"------------------------------------------------------------------------------------------
-" 新しい行を作ったときに高度な自動インデントを行う
-" 新しい行を開始した時に、新しい行のインデントを現在行と同じ量にするという事。
-set smartindent
-
-" 自動でインデント
-set autoindent
-
-" ペースト時にautoindent を無効に(ONにするとautocomplpop.vimが動かない(謎)
-set paste
-
-" 連続インデント
-" ビジュアルモードで < , > キーによるインデント後にビジュアルモードが解除されないようにする
-vnoremap < <gv
-vnoremap > >gv
-
-" Cソースの自動インデントを始める
-" 不要。
-" smartindent はcindent かindentexpr が有効な時は意味が無い
-" :help smartindent
-"set cindent
-
-
-" NeoBundle 使用前バージョンチェック
-" Vim7.3以上である事。
-if v:version > 703
-
-  "------------------------------------------------------------------------------------
-  " Start NeoBundle Settings.
-  "------------------------------------------------------------------------------------
-  " First of all RUN this script for .vim directory
-  " git clone https://github.com/Shougo/neobundle.vim ~/.vim/bundle/neobundle.vim
-  " curl https://raw.githubusercontent.com/Shougo/neobundle.vim/master/bin/install.sh | sh
-
-  " bundle で管理するディレクトリを指定
-  if has('vim_starting')
-    set runtimepath+=$VIMDIR/bundle/neobundle.vim/
+  " 無名レジスタを OS のクリップボードへ繋ぐ。
+  " 旧設定は has('gui_running') で判定していたが、この関数は vimrc の
+  " 読み込み時点ではまだ false を返す (GUI の起動は vimrc の後)。
+  " そのため gVim でも端末 Vim でも、この分岐は事実上
+  " has('xterm_clipboard') だけで決まっており、Windows では常に
+  " 素通りしていた。機能の有無で判定するよう変更する。
+  if has('win32') || has('win64')
+    " Windows は + と * が同じ OS クリップボードを指す。
+    set clipboard^=unnamed
+  elseif has('unnamedplus')
+    set clipboard^=unnamedplus
   endif
-
-  call neobundle#begin(expand('$VIMDIR/bundle'))
-
-  " NeoBundle 自体をNeoBundleで管理
-  NeoBundleFetch 'Shougo/NeoBundle.vim'
-
-
-
-  "
-  " 共通設定
-  "
-
-  " # 非同期プラグインのvimproc のダウンロードとコンパイル
-  NeoBundle 'Shougo/vimproc', {
-        \ 'build' : {
-        \   'mac' : 'make -f make_mac.mak',
-        \   'unix' : 'make -f make_unix.mak',
-        \   },
-        \ }
-  " windows は自分でコンパイルする事にするー
-  "  \   'windows' : 'mingw32-make.exe -f make_mingw64.mak',
-  "  \   'cygwin' : 'make -f make_cygwin.mak',
-
-  " Color scheme
-  NeoBundle 'altercation/vim-colors-solarized'
-    syntax enable
-    set background=dark
-    colorscheme solarized
-    let g:solarized_termtrans=1
-    let g:solarized_termcolors=256
-  "NeoBundle 'vim-scripts/phd.git'
-
-  " # HTMLタグなど、囲まれているもの の編集補助
-  NeoBundle 'tpope/vim-surround'
-
-  " # ステータスライン表示をオシャレに
-  "NeoBundle 'itchyny/lightline.vim'
-    set laststatus=2
-  "  let g:lightline = { 'colorscheme': 'solarized' }
-
-  " # Markdown, textfile のリアルタイムプレビュー
-  " :PrevimOpen を実行してブラウザで開くのです。
-  NeoBundle 'kannokanno/previm'
-    augroup PrevimSettings
-      autocmd!
-      autocmd BufRead,BufNewFile *.{md,mdwn,mkd,mkdn,mark*} set filetype=markdown
-    augroup END
-
-    " ファイル保存時リアルタイムプレビュー
-    let g:previm_enable_realtime = 1
-
-    " デフォルトのCSSを使わず、独自のCSSのみ適用する
-    let g:previm_disable_default_css = 1
-    let g:previm_custom_css_path = '$NAREAI/markdown-style.css'
-
-  " # 名前の通り、ブラウザでプレビュー 
-  NeoBundle 'tyru/open-browser.vim'
-
-  " ctrlP
-  NeoBundle 'ctrlpvim/ctrlp.vim'
-
-  " diffChar
-  NeoBundle 'vim-scripts/diffchar.vim'
-
-  " NERDtree
-  NeoBundle 'scrooloose/nerdtree'
-
-  " vim-airline
-  NeoBundle 'bling/vim-airline'
-  NeoBundle 'vim-airline/vim-airline-themes'
-    "let g:airline_theme = 'molokai'
-    "let g:airline_theme = 'solarized'
-    let g:airline_theme = 'luna'
-    let g:airline#extensions#syntastic#enabled = 1
-    let g:airline#extensions#branch#enabled = 1
-    let g:airline#extensions#tabline#enabled = 1
-
-    " vim-airline
-    if !exists('g:airline_symbols')
-      let g:airline_symbols = {}
-    endif
-    
-    if !exists('g:airline_powerline_fonts')
-      let g:airline#extensions#tabline#left_sep = ' '
-      let g:airline#extensions#tabline#left_alt_sep = '|'
-      let g:airline_left_sep          = '▶'
-      let g:airline_left_alt_sep      = '»'
-      let g:airline_right_sep         = '◀'
-      let g:airline_right_alt_sep     = '«'
-      let g:airline#extensions#branch#prefix     = '⤴' "➔, ➥, ⎇
-      let g:airline#extensions#readonly#symbol   = '⊘'
-      let g:airline#extensions#linecolumn#prefix = '¶'
-      let g:airline#extensions#paste#symbol      = 'ρ'
-      let g:airline_symbols.linenr    = '␊'
-      let g:airline_symbols.branch    = '⎇'
-      let g:airline_symbols.paste     = 'ρ'
-      let g:airline_symbols.paste     = 'Þ'
-      let g:airline_symbols.paste     = '∥'
-      let g:airline_symbols.whitespace = 'Ξ'
-    else
-      let g:airline#extensions#tabline#left_sep = ''
-      let g:airline#extensions#tabline#left_alt_sep = ''
-    
-      " powerline symbols
-      let g:airline_left_sep = ''
-      let g:airline_left_alt_sep = ''
-      let g:airline_right_sep = ''
-      let g:airline_right_alt_sep = ''
-      let g:airline_symbols.branch = ''
-      let g:airline_symbols.readonly = ''
-      let g:airline_symbols.linenr = ''
-    endif
-
-  "
-  " Linux系 固有
-  "
-  " # SimplenotE
-  NeoBundle 'mrtazz/simplenote.vim'
-    " let g:SimplenoteUsername = "xxxx"
-    " let g:SimplenotePassword = "yyyy"
-    " login 情報は別ファイル
-    source $VIMDIR/bundle/simplenote.vim/simplenoterc
-    " Set the default vim filetype for notes.
-    let g:SimplenoteFiletype="markdown"
-    " Sets the sort order by which notes should be listed.
-    let g:SimplenoteSortOrder="pinned,modifydate"
-"
-"   if has('unix')
-"     " # vim上で簡単に Compile & Run!
-"     "   <\-r> で実行、らしい。
-"     NeoBundle 'thinca/vim-quickrun'
-"       "autocmd InsertEnter *   set shellslash
-"       "autocmd InsertLeave *   set noshellslash
-"       " 垂直分割
-"       let g:quickrun_config={'*': {'split': 'vertical'}}
-"       " 水平分割
-"       "let g:quickrun_config={'*': {'split': ''}}
-"       "set splitbelow
-" 
-"       " vim-quickrunでの実行結果を出力する先をファイルにする。
-"       let g:quickrun_config = {}
-"       let g:quickrun_config['markdown'] = {}
-"       let g:quickrun_config['markdown']['outputter'] = 'file'
-"       let g:quickrun_config['markdown']['outputter/name'] = tempname() . '.html'
-" 
-"     " コマンドが存在すれば
-"     if executable('w3m')
-"       " # w3mでPreview
-"       NeoBundle 'yuratomo/w3m.vim'
-" 
-"       "----------------------------------------------------------------------
-"       " vim-quickrun のhookを利用して、実行結果ファイルを作成後、w3m.vimで読み込む
-"       "----------------------------------------------------------------------
-"       let t:outputter_w3m_vim_bufname = ''
-"       let s:hook = {
-"             \ 'name': 'outputter_w3m_vim',
-"             \ 'kind': 'hook',
-"             \ 'is_success': 0,
-"             \ 'config': { 'enable': 1 }
-"             \ , '_bufname': 'hogeee'
-"             \}
-"       function! s:hook.on_success(session, context)
-"         if a:session.config.outputter != 'file' || !match(a:session.config['outputter/name'], '.html$\c')
-"           return
-"         endif
-" 
-"         let mode = g:w3m#OPEN_SPLIT
-"         let target = 'local'
-"         let fname = a:session.outputter._file
-"         let bufname = t:outputter_w3m_vim_bufname
-"         if bufname != '' && bufwinnr(bufname) != -1
-"           execute bufwinnr(bufname) 'wincmd w'
-"           let mode = g:w3m#OPEN_NORAML
-"           silent call w3m#Open( mode, target, fname )
-"         else
-"           silent call w3m#Open( mode, target, fname )
-"           let t:outputter_w3m_vim_bufname = b:w3m_bufname
-"         endif
-"       endfunction
-" 
-"       call quickrun#module#register(s:hook, 1)
-"       unlet s:hook
-" 
-"       " vim-markdown はftype=mkd として読み込むため、対策。
-"       "let g:quickrun_config['mkd'] = copy(g:quickrun_config['markdown'])
-"       "----------------------------------------------------------------------
-"       " End w3m.vim setting
-"       "----------------------------------------------------------------------
-"     endif
-"   endif
-
-
-  "
-  " win系 固有
-  "
-
-  if has('win64') || has('win32')
-    " # Simplenote
-    NeoBundle 'mrtazz/simplenote.vim'
-      " let g:SimplenoteUsername = "xxxx"
-      " let g:SimplenotePassword = "yyyy"
-      " login 情報は別ファイル
-      source $VIMDIR/bundle/simplenote.vim/simplenoterc
-      " Set the default vim filetype for notes.
-      let g:SimplenoteFiletype="markdown"
-      " Sets the sort order by which notes should be listed.
-      let g:SimplenoteSortOrder="pinned,modifydate"
-  endif
-
-  " Install Check.
-  NeoBundleCheck
-
-  "------------------------------------------------------------------------------------
-  " End NeoBundle Settings.
-  "------------------------------------------------------------------------------------
-  " 2015/05/28 Change Neobundle setting tmp correspondence.
-  call neobundle#end()
 endif
 
-"
-" 読み込んだPluginsを含め、ファイルタイプの検出、
-" ファイルタイプ別プラグイン/インデントを有効化する。
-filetype  plugin  on
-filetype  indent  on
+"==========================================================================
+" ファイルタイプとカラースキーム
+"==========================================================================
+" ファイルタイプ判定・ファイルタイプ別プラグイン・インデントを有効化する。
+filetype plugin indent on
 
+" Markdown として扱う拡張子を追加する。
+augroup MarkdownFileType
+  autocmd!
+  autocmd BufRead,BufNewFile *.{md,mdwn,mkd,mkdn,markdown} setfiletype markdown
+augroup END
+
+" 背景は暗色前提。
+set background=dark
+
+" 24bit カラーを使う。これが無いと端末では 256 色に丸められ、
+" habamax の配色が意図した色にならない。
+" $WT_SESSION は Windows Terminal が設定する環境変数。
+" 対応していない端末 (conhost など) で有効にすると色が化けるため、
+" 確実に判定できる場合だけ有効にする。
+if has('termguicolors')
+  if !empty($WT_SESSION) || $COLORTERM ==# 'truecolor' || $COLORTERM ==# '24bit'
+    set termguicolors
+  endif
+endif
+
+" 旧設定は solarized をプラグインとして読んでいたが、プラグイン管理を
+" やめたので Vim 同梱のものを使う。
+" habamax は Vim 8.2.3520 以降に同梱。無ければ desert へ落とす。
+if !empty(globpath(&runtimepath, 'colors/habamax.vim'))
+  colorscheme habamax
+else
+  colorscheme desert
+endif
