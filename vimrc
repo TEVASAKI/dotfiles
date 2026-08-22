@@ -70,10 +70,18 @@ set helplang=ja,en
 
 " 全角スペースを可視化する。
 " listchars では全角スペースを扱えないため match で色を付ける。
+" matchadd() は同じパターンでも呼ぶたびに登録が増えるため、
+" ウィンドウごとに一度だけ登録したことを w: に覚えておく。
+function! s:highlight_fullwidth_space() abort
+  if !exists('w:fullwidth_space_match')
+    let w:fullwidth_space_match = matchadd('FullWidthSpace', '　')
+  endif
+endfunction
+
 augroup HighlightFullWidthSpace
   autocmd!
   autocmd ColorScheme * highlight FullWidthSpace ctermbg=DarkGreen guibg=DarkGreen
-  autocmd VimEnter,WinEnter,BufWinEnter * call matchadd('FullWidthSpace', '　')
+  autocmd VimEnter,WinEnter,BufWinEnter * call s:highlight_fullwidth_space()
 augroup END
 
 "==========================================================================
