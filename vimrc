@@ -50,9 +50,17 @@ set fileencodings=ucs-bom,utf-8,cp932,euc-jp,iso-2022-jp,latin1
 " 改行コードの自動判定。
 set fileformats=unix,dos,mac
 
-" 「あいまい幅」の文字 (○ ★ ※ など) を全角幅として描画する。
-" 端末側も同じ扱いにしないとカーソル位置がずれる点に注意。
-set ambiwidth=double
+" 「あいまい幅」の文字 (○ ★ ※ ─ など) をどの幅で描画するか。
+" ここは Vim 側の描画幅を宣言するだけで、端末の実際の描画とずれると
+" カーソル位置と再描画が崩れる。端末に合わせる必要がある。
+"
+" Windows Terminal はあいまい幅を半角で描画するため single が正しい。
+" 端末側が全角で描画する設定なら double にすること。
+" gVim は全角で描画するので gvimrc 側で double に上書きしている。
+"
+" 判定方法: ○ を含む行を開き、カーソルを行末まで送って
+" ずれなければ今の設定で合っている。
+set ambiwidth=single
 
 " 挿入モードに入った直後は IME をオフにする。
 set iminsert=0
@@ -264,9 +272,18 @@ noremap PP "0p
 if has('clipboard')
   vnoremap ,y "+y
   nnoremap ,p "+gp
-  if has('gui_running') || has('xterm_clipboard')
-    silent! set clipboard^=unnamedplus
+
+  " 無名レジスタを OS のクリップボードへ繋ぐ。
+  " 旧設定は has('gui_running') で判定していたが、この関数は vimrc の
+  " 読み込み時点ではまだ false を返す (GUI の起動は vimrc の後)。
+  " そのため gVim でも端末 Vim でも、この分岐は事実上
+  " has('xterm_clipboard') だけで決まっており、Windows では常に
+  " 素通りしていた。機能の有無で判定するよう変更する。
+  if has('win32') || has('win64')
+    " Windows は + と * が同じ OS クリップボードを指す。
     set clipboard^=unnamed
+  elseif has('unnamedplus')
+    set clipboard^=unnamedplus
   endif
 endif
 
@@ -284,6 +301,17 @@ augroup END
 
 " 背景は暗色前提。
 set background=dark
+
+" 24bit カラーを使う。これが無いと端末では 256 色に丸められ、
+" habamax の配色が意図した色にならない。
+" $WT_SESSION は Windows Terminal が設定する環境変数。
+" 対応していない端末 (conhost など) で有効にすると色が化けるため、
+" 確実に判定できる場合だけ有効にする。
+if has('termguicolors')
+  if !empty($WT_SESSION) || $COLORTERM ==# 'truecolor' || $COLORTERM ==# '24bit'
+    set termguicolors
+  endif
+endif
 
 " 旧設定は solarized をプラグインとして読んでいたが、プラグイン管理を
 " やめたので Vim 同梱のものを使う。
