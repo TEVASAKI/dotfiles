@@ -12,3 +12,5 @@
 	status = auto
 	grep = auto
 	branch = auto
+[init]
+	defaultBranch = main
