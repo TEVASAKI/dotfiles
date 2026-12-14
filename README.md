@@ -21,7 +21,7 @@ git clone git@github.com:TEVASAKI/dotfiles.git
 
 | ファイル | 内容 | 最終更新 |
 |---|---|---|
-| `zshrc` | zsh の設定 (プロンプト、履歴、補完、エイリアス)。macOS 向けの見直しは PR #4 で行っています | 2016-02-21 |
+| `zshrc` | zsh の設定 (プロンプト、履歴、補完、エイリアス)。2026-12-14 に macOS 向けに見直した (PR #4) | 2026-12-14 |
 | `bashrc` / `bash_profile` / `bash_logout` | bash の設定 (CentOS / Ubuntu の標準設定をベースにしている) | 2014 |
 | `vimrc` / `gvimrc` | Vim / GVim の設定 | 2026-08-22 |
 | `gitconfig` | git の設定 | 2026-08-22 |
@@ -78,6 +78,8 @@ ln -s "$PWD/gitconfig" ~/.gitconfig
 ## 既知の問題
 
 - 上記のとおり、`dotfileSetup.sh` は動きません。
-- `.gitmodules` と `.gitignore` に `~/.vim/bundle` という、リポジトリの外を指すパスが書かれています。サブモジュールとしては機能していないと思われます。
+- `.gitmodules` と `.gitignore` に `~/.vim/bundle` と書かれていますが、git は先頭の `~` をホームディレクトリに展開しません。
+  どちらも、リポジトリ直下の `~` という名前のディレクトリ (`./~/.vim/bundle`) を指す書き方になっています。意図した `$HOME/.vim/bundle` には効きません。
+  また、サブモジュールはインデックスに登録されておらず、実際には機能していません (`.gitmodules` に書かれているだけです)。
 - `sh/` のスクリプトは CentOS 6.5 が前提です。パッケージのダウンロード先 (rpmforge、EPEL 6 など) は、すでに存在しない可能性があります。
-- Linux 前提のファイルが多く、macOS で使えるように見直したのは `zshrc` だけです (PR #4)。
+- Linux 前提のファイルが多く、macOS で使えるように見直したのは `zshrc` だけです (2026-12-14、PR #4)。
