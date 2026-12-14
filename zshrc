@@ -137,6 +137,9 @@ setopt list_types
 # ディレクトリ名だけで cd する
 #setopt auto_cd
 
+# cd でディレクトリを移動したら自動で ls する
+chpwd() { ls }
+
 # 補完候補を詰めて表示する
 #setopt list_packed
 
