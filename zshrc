@@ -1,186 +1,202 @@
-### Environment variable configuration
+### Environment
 
-# 漢のZSHで紹介している、$UID=0 で判断するcase 文は
-# root でログインしているかどうかしか判断していない。
-# ので・ターミナル環境で変える様にした。
-# teraTerm からログインすると 'xterm' 扱いになっている模様。
+# ロケール: macOS はターミナルアプリが LANG を設定するので、Linux のときだけ設定する。
+# 判定は $UID ではなく $TERM で行う (TeraTerm からのログインは 'xterm' 扱いになる)。
+if [[ "$(uname)" != "Darwin" ]]; then
+  case $TERM in
+    linux) LANG=C ;;
+    *) LANG=ja_JP.UTF-8 ;;
+  esac
+fi
 
-case $TERM in
-  linux) LANG=C ;;
-  *) LANG=ja_JP.UTF-8 ;;
-esac
+# Homebrew (Apple Silicon: /opt/homebrew, Intel: /usr/local)
+# 後続の vim / bat などの存在判定より前に PATH を通しておく。
+if [ -x /opt/homebrew/bin/brew ]; then
+  eval "$(/opt/homebrew/bin/brew shellenv)"
+elif [ -x /usr/local/bin/brew ]; then
+  eval "$(/usr/local/bin/brew shellenv)"
+fi
 
-#
-
-### PROMPT
+### Prompt
 
 PROMPT='[%n@%m]%# '
 PROMPT2=''
-# Linux bashと同じ形式
-#PS1="[${USER}@${HOST%%.*} %1~]%(!.#.$) "
 
-#
-# Show branch name in Zsh's right prompt
-# - note ----
-# 作業ディレクトリがクリーンな時      「緑」
-# 追跡されていないファイルがある時    「黄」
-# 追跡さているファイルに変更がある時  「赤」
-# 変更有り かつ 未追跡ファイル有り    「太字の赤」
-# merge , rebase の途中なら、カッコ内に表示
-# -----------
-#
+# 右プロンプトに git のブランチ名を表示する。色は作業ツリーの状態を表す。
+#   緑        : クリーン
+#   黄        : 未追跡ファイルのみ
+#   赤        : 追跡ファイルに変更あり
+#   太字の赤  : 追跡ファイルに変更あり かつ 未追跡ファイルあり
+# merge / rebase などの途中なら、ブランチ名の後ろにカッコ付きで表示する。
 
-autoload -Uz VCS_INFO_get_data_git; VCS_INFO_get_data_git 2> /dev/null
-
+# プロンプト内で変数展開・コマンド置換を行う
 setopt prompt_subst
 
-function rprompt-git-current-branch {
-        local name st color gitdir action
-        if [[ "$PWD" =~ '/\.git(/.*)?$' ]]; then
-                return
-        fi
-        name=`git rev-parse --abbrev-ref=loose HEAD 2> /dev/null`
-        if [[ -z $name ]]; then
-                return
-        fi
+# git の情報は zsh 標準の vcs_info で取得する。
+#   %b: ブランチ名  %a: 途中状態 (merge / rebase など)
+#   %c: ステージ済みの変更あり  %u: 未ステージの変更あり
+autoload -Uz vcs_info add-zsh-hook
+zstyle ':vcs_info:*' enable git
+zstyle ':vcs_info:git:*' check-for-changes true
+zstyle ':vcs_info:git:*' stagedstr 'M'
+zstyle ':vcs_info:git:*' unstagedstr 'M'
+zstyle ':vcs_info:git:*' formats '%b' '%c%u'
+zstyle ':vcs_info:git:*' actionformats '%b(%a)' '%c%u'
+zstyle ':vcs_info:git+set-message:*' hooks git-untracked
 
-        gitdir=`git rev-parse --git-dir 2> /dev/null`
-        action=`VCS_INFO_git_getaction "$gitdir"` && action="($action)"
-
-        st=`git status 2> /dev/null`
-        if [[ -n `echo "$st" | grep "^nothing to"` ]]; then
-          color=%F{green}
-        elif [[ -n `echo "$st" | grep "^nothing added"` ]]; then
-          color=%F{yellow}
-        elif [[ -n `echo "$st" | grep "^# Untracked"` ]]; then
-          color=%B%F{red}
-        else
-          color=%F{red}
-         fi
-
-        echo "$color$name$action%f%b "
+# 未追跡ファイルがあれば、変更の印に '?' を足す (vcs_info は未追跡を検出しない)
+function +vi-git-untracked {
+  # 2 つ目のメッセージ (変更の印) のときだけ処理する
+  (( $1 == 1 )) || return 0
+  if git status --porcelain 2> /dev/null | grep -q '^??'; then
+    hook_com[unstaged]+='?'
+  fi
 }
 
-RPROMPT='[`rprompt-git-current-branch`%~]'
+# プロンプトを描画する直前に、右プロンプト用の文字列を作る
+function _update_git_prompt {
+  local branch st color
+  _git_prompt=''
+  # .git ディレクトリの中では表示しない
+  [[ "$PWD" =~ '/\.git(/.*)?$' ]] && return
 
-##
+  vcs_info
+  branch=$vcs_info_msg_0_
+  st=$vcs_info_msg_1_
+  [[ -z $branch ]] && return
 
-# 右側まで入力がきたら右プロンプトを消す
+  if [[ -z $st ]]; then
+    color=%F{green}
+  elif [[ $st == '?' ]]; then
+    # 未追跡ファイルのみ
+    color=%F{yellow}
+  elif [[ $st == *'?'* ]]; then
+    # 変更あり かつ 未追跡ファイルあり
+    color=%B%F{red}
+  else
+    color=%F{red}
+  fi
+  _git_prompt="$color$branch%f%b "
+}
+add-zsh-hook precmd _update_git_prompt
+
+RPROMPT='[${_git_prompt}%~]'
+
+# 入力が右端まで来たら右プロンプトを消す
 setopt transient_rprompt
 
-# 変数展開など便利なプロンプト
-setopt prompt_subst
+### Basic
 
-#
-
-### 基本設定
-
-# noBeep
+# 補完一覧表示時のビープ音を鳴らさない
 setopt nolistbeep
 
-# Ctrl + s = STOP の解除
-stty stop undef
+# Ctrl+S / Ctrl+Q による出力の停止・再開 (フロー制御) を無効にする
+setopt no_flow_control
 
-# EDITOR にはvim を優先
-if [ -x /usr/local/bin/vim ]; then
+# キーバインドは vi 風にする (EDITOR=vim でも自動で決まるが、明示しておく)
+bindkey -v
+
+# vi モードで Esc を押してから切り替わるまでの待ち時間を短くする (単位: 1/100 秒)
+KEYTIMEOUT=1
+
+# 挿入モードでも Ctrl+A / Ctrl+E で行頭・行末へ移動できるようにする
+bindkey '^A' beginning-of-line
+bindkey '^E' end-of-line
+
+# EDITOR: vim があるときだけ設定する
+if type vim > /dev/null 2>&1; then
   alias vi='vim'
   export EDITOR="vim"
-else
-  # vim が無かったらvi を使う
-  export EDITOR="vi"
 fi
 
-# if type vi > /dev/null 2>&1; then
-#   export EDITOR="vim"
-# else
-#   # vim が無かったらvi を使う
-#   export EDITOR="vi"
-# fi
-
-# PAGER にはlvを 優先
-if type lv > /dev/null 2>&1; then
-  export PAGER="lv"
-else
-  # lv が無かったらless を使う
-  export PAGER="less"
+# PAGER: bat があるときだけ設定する
+if type bat > /dev/null 2>&1; then
+  export PAGER="bat"
 fi
 
-# 単に lv とした時にいい感じに動く用に設定
-if [ "$PAGER" = "lv" ]; then
-  # -la で自動判別して、 -Ou8 でUTF8決め打ち出力 -c で色付け
-  export LV="-la -c -Ou8"
-else
-  # lv が無くても、lv でページャを起動
-  alias lv="$PAGER"
-fi
-
-# Use Color
+# 色名 ($fg, $bg など) を使えるようにする
 autoload -Uz colors
 colors
 
-# 補完機能 & 賢くする
+# 補完機能を有効にする (-u: 所有者の違うファイルがあっても警告せず読み込む)
 autoload -Uz compinit
 compinit -u
 
-# cdの履歴表示、cd - で戻るれろ
+# 補完時に大文字小文字を区別しない
+zstyle ':completion:*' matcher-list 'm:{a-z}={A-Z}'
+
+# 補完候補を矢印キーなどで選べるメニュー形式にする
+zstyle ':completion:*' menu select
+
+# cd のたびにディレクトリスタックへ積む (cd - や popd で戻れる)
 setopt autopushd
 
-# 補完一覧をファイル種別に表示
+# 補完候補にファイル種別の記号 (/ や * など) を付けて表示する
 setopt list_types
 
-# 改行無しの行を表示させる(zshの仕様。変なバグにつながるとかなんとか)
-# http://dqn.sakusakutto.jp/2012/08/zsh_unsetopt_promptcr_zshrc.html#more
-unsetopt promptcr
-
-# ディレクトリ名のみでcd
+# ディレクトリ名だけで cd する
 #setopt auto_cd
 
-# リストを詰めて表示
+# 補完候補を詰めて表示する
 #setopt list_packed
 
-# コマンドのスペルチェックを有効に
+# コマンドのスペルチェックを有効にする
 #setopt correct
-
-#
 
 ### History
 
-# historyファイル
+# 履歴ファイル
 HISTFILE=~/.zsh_history
-HISTFILESIZE=1000000
 
-# ファイルサイズ
+# メモリ上に保持する履歴の件数
 HISTSIZE=1000000
 
-# saveする量
+# ファイルに保存する履歴の件数
 SAVEHIST=1000000
 
-# 重複を記録しない
+# 直前と同じコマンドは記録しない
 setopt hist_ignore_dups
 
-# スペース排除
+# 余分な空白を詰めて記録する
 setopt hist_reduce_blanks
 
-# 履歴ファイルを共有
+# 先頭にスペースを付けたコマンドは記録しない
+setopt hist_ignore_space
+
+# 履歴検索で重複したコマンドを飛ばす
+setopt hist_find_no_dups
+
+# 履歴が満杯になったら、重複しているものから先に消す
+setopt hist_expire_dups_first
+
+# 複数のシェルで履歴を共有する
 setopt share_history
 
-# zshの開始終了を記録
+# 実行時刻と実行時間も記録する
 setopt EXTENDED_HISTORY
 
-# History manipulator (謎
+# 入力済みの文字列で前方一致する履歴を Ctrl+P / Ctrl+N でたどる
+# (history-search-end で、検索後にカーソルを行末へ移動する)
 autoload history-search-end
 zle -N history-beginning-search-backward-end history-search-end
 zle -N history-beginning-search-forward-end history-search-end
 bindkey "^P" history-beginning-search-backward-end
 bindkey "^N" history-beginning-search-forward-end
 
-#
+# Ctrl+R の履歴検索でワイルドカード (* や ?) を使えるようにする
+bindkey '^R' history-incremental-pattern-search-backward
 
 ### Alias
 
+# 補完候補の色 (ディレクトリ、リンク、ソケット、実行ファイルなど)
 zstyle ':completion:*' list-colors 'di=34' 'ln=35' 'so=32' 'ex=31' 'bd=46;34' 'cd=43;34'
 
-alias ls='ls -F --color=always'
+if [[ "$(uname)" == "Darwin" ]]; then
+  # BSD ls には --color が無いので -G を使う
+  alias ls='ls -FG'
+else
+  alias ls='ls -F --color=always'
+fi
 alias ll='ls -alFh'
 alias la='ls -A'
 alias l='ls -CF'
@@ -188,39 +204,3 @@ alias less='less -iM'
 alias grep='grep --color=auto'
 alias fgrep='fgrep --color=auto'
 alias egrep='egrep --color=auto'
-
-# todo.txt
-alias t='~/src/todo.txt-cli/todo.sh -a -t'
-
-# tmux と libevent を繋ぐalias
-alias tmux=LD_LIBRARY_PATH=/usr/local/lib\ /usr/local/bin/tmux
-
-# If exist porg alias to paco
-if [ -x /usr/local/bin/porg ]; then
-  alias paco='porg'
-  else
-    if [ -x /usr/local/bin/paco ]; then
-      alias paco='paco'
-    else
-      echo porg and paco does not exist!
-    fi
-fi
-
-# 設定ファイルのinclude ,,,これいるん？
-[ -f ~/.zshrc.include ] && source ~/.zshrc.include 
-
-## rbenvのインストール用環境パス
-## http://mukaer.com/archives/2012/03/12/rubyrbenv/
-if [ -d ${HOME}/.rbenv ] ; then
-  PATH=${HOME}/.rbenv/bin:${PATH}
-  export PATH
-  eval "$(rbenv init -)"
-fi
-
-# sudo にenvPATHを引き継ぐ
-# export PATH=/usr/local/bin:$PATH
-# alias sudo='sudo env PATH=$PATH'
-
-#PATH
-export PATH=~/.cabal/bin:$PATH
-
